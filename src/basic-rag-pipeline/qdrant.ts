@@ -6,14 +6,18 @@ import { embed, embeddingModel } from "./ollama.js";
 export const collection = "wikipedia_rag";
 const batchSize = 16;
 
-export function connect() {
-  // A .env for the original demo might point to Qdrant Cloud. Stay local by default.
-  if (process.env.RAG_USE_EXISTING_QDRANT !== "true") {
-    return new QdrantClient({ url: "http://127.0.0.1:6333" });
+export function connect(env: NodeJS.ProcessEnv = process.env) {
+  // Respect an explicit opt-out from the old local setup.
+  if (env.RAG_USE_EXISTING_QDRANT === "false") {
+    throw new Error("Remote indexing disabled. Remove RAG_USE_EXISTING_QDRANT=false to use Qdrant Cloud.");
   }
-  const url = process.env.QDRANT_HOST;
-  if (!url) throw new Error("Set QDRANT_HOST when using RAG_USE_EXISTING_QDRANT=true.");
-  return new QdrantClient({ url, apiKey: process.env.QDRANT_API_KEY || undefined });
+  const url = env.QDRANT_HOST?.trim();
+  const apiKey = env.QDRANT_API_KEY?.trim();
+  if (!url || !URL.canParse(url) || !url.startsWith("https://")) {
+    throw new Error("Set QDRANT_HOST to your HTTPS Qdrant cluster URL in .env.");
+  }
+  if (!apiKey) throw new Error("Set QDRANT_API_KEY to your database API key in .env.");
+  return new QdrantClient({ url, apiKey });
 }
 
 function runFilter(run: string) {

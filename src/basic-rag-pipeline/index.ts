@@ -1,6 +1,6 @@
 import { config } from "dotenv";
 import { downloadArticles, loadArticles, splitArticle } from "./documents.js";
-import { answer, noAnswer } from "./ollama.js";
+import { answer, checkModels, noAnswer } from "./ollama.js";
 import { collection, connect, indexChunks, retrieve } from "./qdrant.js";
 
 config({ quiet: true });
@@ -8,6 +8,12 @@ config({ quiet: true });
 async function main() {
   const [command, ...args] = process.argv.slice(2);
 
+  if (command === "check") {
+    const { exists } = await connect().collectionExists(collection);
+    console.log(`Qdrant connected. ${collection} ${exists ? "exists" : "will be created on first index"}.`);
+    await checkModels();
+    return;
+  }
   if (command === "wiki") {
     await downloadArticles(args);
     return;
@@ -47,8 +53,12 @@ async function main() {
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
   console.error(`Error: ${message}`);
-  if (/fetch failed|ECONNREFUSED/i.test(message)) {
-    console.error("Check the network for Wikipedia, or run docker compose ps for the local services.");
+  if (/fetch failed|ECONNREFUSED/i.test(message) && !message.startsWith("Ollama")) {
+    console.error(process.argv[2] === "wiki"
+      ? "Check your connection to Wikipedia."
+      : "Check your internet connection, QDRANT_HOST and the status of your Qdrant cluster.");
+  } else if (/Unauthorized|Forbidden/i.test(message)) {
+    console.error("Check QDRANT_API_KEY and the database permissions for wikipedia_rag.");
   }
   process.exitCode = 1;
 });

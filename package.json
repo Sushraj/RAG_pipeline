@@ -7,7 +7,8 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "setup:local": "docker compose up -d --wait && docker compose exec -T ollama ollama pull all-minilm && docker compose exec -T ollama ollama pull qwen2.5:1.5b",
+    "setup:local": "ollama pull all-minilm && ollama pull qwen2.5:1.5b",
+    "check:services": "node --import tsx src/basic-rag-pipeline/index.ts check",
     "wiki": "node --import tsx src/basic-rag-pipeline/index.ts wiki",
     "index": "node --import tsx src/basic-rag-pipeline/index.ts index",
     "search": "node --import tsx src/basic-rag-pipeline/index.ts search",

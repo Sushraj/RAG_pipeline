@@ -3,6 +3,7 @@ import type { Chunk } from "./documents.js";
 export const embeddingModel = "all-minilm";
 export const noAnswer = "I couldn't find that in the indexed Wikipedia articles.";
 const ollama = "http://127.0.0.1:11434/api";
+const chatModel = () => process.env.RAG_CHAT_MODEL || "qwen2.5:1.5b";
 
 async function post(endpoint: string, model: string, body: object) {
   const response = await fetch(`${ollama}/${endpoint}`, {
@@ -11,13 +12,20 @@ async function post(endpoint: string, model: string, body: object) {
     body: JSON.stringify({ model, ...body }),
     signal: AbortSignal.timeout(180_000),
   }).catch((cause: Error) => {
-    throw new Error(`Ollama request failed (${cause.message}). Check Ollama on port 11434.`);
+    throw new Error(`Ollama request failed (${cause.message}). Start Ollama or run "ollama serve" on port 11434.`);
   });
   if (!response.ok) {
     const hint = response.status === 404 ? ` Pull the model with ollama pull ${model}.` : "";
     throw new Error(`Ollama HTTP ${response.status}: ${await response.text()}${hint}`);
   }
   return response.json();
+}
+
+export async function checkModels() {
+  for (const model of [embeddingModel, chatModel()]) {
+    await post("show", model, {});
+    console.log(`Local Ollama model available: ${model}`);
+  }
 }
 
 // 4 + 6. Documents and questions must be embedded by the same model.
@@ -35,7 +43,7 @@ export async function embed(input: string[]): Promise<number[][]> {
 export async function answer(question: string, passages: Chunk[]): Promise<string> {
   if (!passages.length) return noAnswer;
   const context = passages.map(({ title, text }, i) => `[${i + 1}] ${title}\n${text}`).join("\n\n");
-  const { message } = await post("chat", process.env.RAG_CHAT_MODEL || "qwen2.5:1.5b", {
+  const { message } = await post("chat", chatModel(), {
     stream: false,
     options: { temperature: 0, num_predict: 180 },
     messages: [

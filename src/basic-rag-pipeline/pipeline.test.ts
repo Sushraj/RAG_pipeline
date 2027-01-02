@@ -6,13 +6,31 @@ import test from "node:test";
 import { QdrantClient } from "@qdrant/js-client-rest";
 import { downloadArticles, loadArticles, splitArticle } from "./documents.js";
 import { answer, embed, embeddingModel, noAnswer } from "./ollama.js";
-import { indexChunks, retrieve } from "./qdrant.js";
+import { connect, indexChunks, retrieve } from "./qdrant.js";
 
 const article = {
   title: "Example", url: "https://en.wikipedia.org/w/index.php?oldid=123",
   text: "one two three four five six seven",
 };
 const active = { app: "wiki-rag", embeddingModel, activeRun: "original" };
+
+test("missing or insecure Qdrant settings fail before sending the key", () => {
+  assert.throws(() => connect({}), /QDRANT_HOST/);
+  assert.throws(() => connect({ QDRANT_HOST: "http://example.org", QDRANT_API_KEY: "test" }), /HTTPS/);
+  assert.throws(() => connect({ QDRANT_HOST: "https://example.org" }), /QDRANT_API_KEY/);
+  assert.throws(() => connect({ RAG_USE_EXISTING_QDRANT: "false" }), /disabled/);
+});
+
+test("the pipeline connects to the configured cluster without an opt-in flag", async t => {
+  const request = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(new URL(url).origin, "https://example.org:6333");
+    assert.equal(new Headers(init.headers).get("api-key"), "test-key");
+    return Response.json({ version: "1.21.0", result: { exists: true } });
+  });
+  const db = connect({ QDRANT_HOST: "https://example.org", QDRANT_API_KEY: "test-key" });
+  assert.deepEqual(await db.collectionExists("wikipedia_rag"), { exists: true });
+  assert.ok(request.mock.callCount() > 0);
+});
 
 test("download and load the local article with the exact revision link", async t => {
   const dir = await mkdtemp(join(tmpdir(), "wiki-rag-"));
@@ -76,6 +94,8 @@ test("search embeds the question, filters by run and sends evidence to chat", as
   }));
   const question = "Which words are listed?";
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    assert.equal(new URL(url).origin, "http://127.0.0.1:11434");
+    assert.equal(new Headers(options.headers).has("api-key"), false);
     const body = JSON.parse(String(options.body));
     if (url.endsWith("/embed")) {
       assert.equal(body.model, embeddingModel);
